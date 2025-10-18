@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>石井街社区地图标记系统</title>
+    
+    <!-- 直接加载Leaflet CSS -->
+    <link rel="stylesheet" href="./leaflet.css" />
+    
+    <!-- 预加载地图图片 - 分层加载 -->
+    <link rel="preload" href="石井街社区行政界线 (2)_web.jpg" as="image" />
+    <link rel="preload" href="石井街社区行政界线 (2)_balanced.jpg" as="image" />
+    <link rel="preload" href="石井街社区行政界线 (2)_hq.jpg" as="image" />
+    
+    <!-- 直接加载Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
+    
+    <!-- 关键CSS内联 -->
+    <style>
+        /* 内联关键CSS以减少渲染阻塞 */
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            position: relative;
+            z-index: 1000;
+        }
+        
+        .container {
+            display: flex;
+            height: calc(100vh - 70px);
+            position: relative;
+        }
+        
+        #map {
+            flex: 1;
+            height: 100%;
+            width: 100%;
+            background: #e0e0e0;
+            position: relative;
+            z-index: 1;
+        }
+        
+        /* 进度条样式 */
+        .progress-container {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(102, 126, 234, 0.95);
+            color: white;
+            padding: 25px;
+            border-radius: 12px;
+            z-index: 10000;
+            min-width: 280px;
+            text-align: center;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            backdrop-filter: blur(10px);
+        }
+        
+        .progress-text {
+            font-size: 16px;
+            margin-bottom: 15px;
+            font-weight: 500;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 15px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #fff, #e3f2fd);
+            border-radius: 3px;
+            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+        
+        .progress-stage {
+            font-size: 12px;
+            opacity: 0.8;
+            margin-top: 8px;
+        }
+        
+        /* 加载动画 */
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 1s ease-in-out infinite;
+            margin-right: 10px;
+            vertical-align: middle;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+    
+    <!-- 懒加载模块 -->
+    <script src="lazy-loader.js"></script>
+    
+    <!-- 移除可能导致问题的缓存控制 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: #f5f5f5;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+
+        .container {
+            display: flex;
+            height: calc(100vh - 80px);
+        }
+
+        .sidebar {
+            width: 300px;
+            background: white;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            z-index: 1000;
+        }
+
+        .tool-panel {
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .tool-group {
+            margin-bottom: 20px;
+        }
+
+        .tool-group h3 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+        }
+
+        .tool-group h3 i {
+            margin-right: 8px;
+            color: #667eea;
+        }
+
+        .tool-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .tool-btn {
+            padding: 10px;
+            border: 2px solid #ddd;
+            background: white;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: center;
+            font-size: 12px;
+        }
+
+        .tool-btn:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+
+        .tool-btn.active {
+            border-color: #667eea;
+            background: #667eea;
+            color: white;
+        }
+
+        .tool-btn i {
+            display: block;
+            font-size: 18px;
+            margin-bottom: 5px;
+        }
+
+        .category-panel {
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .category-input {
+            display: flex;
+            margin-bottom: 10px;
+        }
+
+        .category-input input {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px 0 0 4px;
+        }
+
+        .category-input button {
+            padding: 8px 12px;
+            border: 1px solid #667eea;
+            background: #667eea;
+            color: white;
+            border-radius: 0 4px 4px 0;
+            cursor: pointer;
+        }
+
+        .category-list {
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .category-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            margin: 5px 0;
+            background: #f8f9ff;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .category-item.active {
+            background: #667eea;
+            color: white;
+        }
+
+        .category-item .delete-btn {
+            background: none;
+            border: none;
+            color: #999;
+            cursor: pointer;
+            padding: 2px;
+        }
+
+        .category-item.active .delete-btn {
+            color: white;
+        }
+
+        .category-item .visibility-btn {
+            background: none;
+            border: none;
+            color: #999;
+            cursor: pointer;
+            padding: 2px;
+            margin-right: 5px;
+            font-size: 14px;
+        }
+
+        .category-item.active .visibility-btn {
+            color: white;
+        }
+
+        .category-item.hidden .visibility-btn {
+            color: #ccc;
+        }
+
+        .category-item.hidden {
+            opacity: 0.5;
+        }
+
+        .filter-btn {
+            padding: 6px 12px;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 12px;
+            margin-right: 5px;
+        }
+
+        .filter-btn:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+
+        .filter-btn.active {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .category-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .markers-panel {
+            padding: 20px;
+        }
+
+        .marker-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            margin: 5px 0;
+            background: #f9f9f9;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+        }
+
+        .marker-info {
+            flex: 1;
+        }
+
+        .marker-title {
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+
+        .marker-category {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .marker-actions {
+            display: flex;
+            gap: 5px;
+        }
+
+        .marker-actions button {
+            background: none;
+            border: none;
+            padding: 5px;
+            cursor: pointer;
+            border-radius: 3px;
+            transition: background 0.3s;
+        }
+
+        .marker-actions button:hover {
+            background: #eee;
+        }
+
+        #map {
+            flex: 1;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* 绘图提示框 */
+        .drawing-tip {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(102, 126, 234, 0.9);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            display: none;
+            animation: fadeInDown 0.3s ease;
+        }
+
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateX(-50%) translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(-50%) translateY(0);
+            }
+        }
+
+        .drawing-tip.show {
+            display: block;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+        }
+
+        .modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .modal h3 {
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        .form-group textarea {
+            height: 80px;
+            resize: vertical;
+        }
+
+        .modal-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5a6fd8;
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+
+        /* 性能优化：减少重绘 */
+        .marker-item,
+        .category-item,
+        .tool-btn {
+            will-change: transform;
+            backface-visibility: hidden;
+        }
+
+        .tool-btn:hover,
+        .category-item:hover,
+        .marker-item:hover {
+            transform: translateZ(0);
+        }
+
+        /* 优化动画性能 */
+        .color-option {
+            will-change: transform;
+            backface-visibility: hidden;
+        }
+
+        .color-option:hover {
+            transform: scale(1.1) translateZ(0);
+        }
+
+        /* 共享按钮样式 */
+        .share-buttons {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .share-btn {
+            flex: 1;
+            min-width: 60px;
+            padding: 8px 12px;
+            border: 1px solid #667eea;
+            background: white;
+            color: #667eea;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+
+        .share-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+
+        .share-btn i {
+            font-size: 12px;
+        }
+
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+            
+            .sidebar {
+                width: 100%;
+                height: 200px;
+                order: 2;
+            }
+            
+            #map {
+                height: calc(100vh - 280px);
+                order: 1;
+            }
+            
+            .tool-buttons {
+                grid-template-columns: repeat(4, 1fr);
+            }
+            
+            .modal-content {
+                width: 95%;
+                padding: 20px;
+            }
+        }
+
+        /* 颜色选择器样式 */
+        .color-selector {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 5px;
+        }
+
+        .color-option {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: all 0.3s;
+            position: relative;
+        }
+
+        .color-option:hover {
+            transform: scale(1.1);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+
+        .color-option.active {
+            border-color: #333;
+            transform: scale(1.1);
+        }
+
+        .color-option.active::after {
+            content: '✓';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+
+        /* 优化分类选择器样式 */
+        #categorySelector {
+            border: 1px solid #e0e6ed;
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            background: #fafbfc;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .category-checkbox-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background: white;
+            border: 1px solid #e8ecef;
+            position: relative;
+        }
+
+        .category-checkbox-item:hover {
+            background: #f8f9ff;
+            border-color: #667eea;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
+        }
+
+        .category-checkbox-item.selected {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-color: #667eea;
+            color: white;
+            box-shadow: 0 3px 12px rgba(102, 126, 234, 0.3);
+        }
+
+        .category-checkbox-item input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            margin-right: 10px;
+            cursor: pointer;
+            accent-color: #667eea;
+            border-radius: 4px;
+        }
+
+        .category-checkbox-item.selected input[type="checkbox"] {
+            accent-color: white;
+        }
+
+        .category-checkbox-item label {
+            cursor: pointer;
+            flex: 1;
+            font-weight: 500;
+            font-size: 14px;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .category-checkbox-item.selected label {
+            color: white;
+            font-weight: 600;
+        }
+
+        /* 震动动画 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+            20%, 40%, 60%, 80% { transform: translateX(5px); }
+        }
+        
+        /* 新分类输入组样式优化 */
+        .new-category-input-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+            transition: all 0.3s ease;
+        }
+        
+        .new-category-input-group input {
+            flex: 1;
+            padding: 10px 12px;
+            border: 2px solid #e1e5e9;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: all 0.3s ease;
+            background: #fff;
+        }
+        
+        .new-category-input-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        
+        .new-category-input-group input::placeholder {
+            color: #9ca3af;
+        }
+        
+        .new-category-input-group button {
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 60px;
+            justify-content: center;
+        }
+        
+        .new-category-input-group button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+        }
+        
+        .new-category-input-group button:active {
+            transform: translateY(0);
+        }
+
+        /* 日期筛选面板样式 */
+        .date-filter-panel {
+            margin-bottom: 20px;
+        }
+
+        .date-filter-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .date-input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .date-input-group label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #4a5568;
+        }
+
+        .date-input {
+            padding: 8px 12px;
+            border: 2px solid #e1e5e9;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: all 0.3s ease;
+            background: #fff;
+        }
+
+        .date-input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .date-filter-buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        .date-filter-buttons .filter-btn {
+            flex: 1;
+            padding: 8px 12px;
+            font-size: 13px;
+        }
+
+        .date-quick-filters {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .quick-filter-btn {
+            padding: 6px 12px;
+            background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
+            color: #4a5568;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            flex: 1;
+            text-align: center;
+        }
+
+        .quick-filter-btn:hover {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: #667eea;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(102, 126, 234, 0.3);
+        }
+
+        .quick-filter-btn:active {
+            transform: translateY(0);
+        }
+        
+        .new-category-input-group button i {
+            font-size: 12px;
+        }
+        
+        .category-color-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+        }
+
+        .category-tag {
+            display: inline-block;
+            padding: 4px 10px;
+            margin: 2px 4px 2px 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px;
+            font-size: 12px;
+            font-weight: 500;
+            box-shadow: 0 2px 6px rgba(102, 126, 234, 0.3);
+            transition: all 0.2s ease;
+        }
+
+        .category-tag:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 3px 10px rgba(102, 126, 234, 0.4);
+        }
+
+        /* 新分类添加区域优化 */
+        .new-category-section {
+            margin-top: 15px;
+            padding: 12px;
+            background: linear-gradient(135deg, #f8f9ff 0%, #e8ecff 100%);
+            border-radius: 8px;
+            border: 1px solid #e0e6ed;
+        }
+
+        .new-category-input-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .new-category-input-group input {
+            flex: 1;
+            padding: 10px 12px;
+            border: 1px solid #d1d9e0;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: all 0.2s ease;
+            background: white;
+        }
+
+        .new-category-input-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .new-category-input-group button {
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 6px rgba(40, 167, 69, 0.3);
+        }
+
+        .new-category-input-group button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(40, 167, 69, 0.4);
+        }
+
+        .new-category-input-group button:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-map-marked-alt"></i> 石井街社区地图标记系统</h1>
+        <p>点击地图添加标记，支持文字、图标、画线、画圈等多种标记方式</p>
+        <!-- 添加加载指示器 -->
+        <div id="loadingIndicator" style="display: none; margin-top: 10px;">
+            <i class="fas fa-spinner fa-spin"></i> 正在加载地图...
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="sidebar">
+            <!-- 工具面板 -->
+            <div class="tool-panel">
+                <div class="tool-group">
+                    <h3><i class="fas fa-tools"></i>标记工具</h3>
+                    <div class="tool-buttons">
+                        <button class="tool-btn" data-tool="text">
+                            <i class="fas fa-font"></i>
+                            文字标记
+                        </button>
+                        <button class="tool-btn" data-tool="icon">
+                            <i class="fas fa-map-pin"></i>
+                            图标标记
+                        </button>
+                        <button class="tool-btn" data-tool="line">
+                            <i class="fas fa-minus"></i>
+                            画线
+                        </button>
+                        <button class="tool-btn" data-tool="circle">
+                            <i class="fas fa-circle"></i>
+                            画圈
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分类管理 -->
+            <div class="category-panel">
+                <div class="tool-group">
+                    <h3><i class="fas fa-tags"></i>分类管理</h3>
+                    
+                    <!-- 分类筛选控制 -->
+                    <div class="category-controls" style="margin-bottom: 10px;">
+                        <button class="filter-btn" onclick="toggleAllCategories()" id="toggleAllBtn" title="全部显示/隐藏">
+                            <i class="fas fa-eye"></i> 全部显示
+                        </button>
+                        <button class="filter-btn" onclick="showOnlySelectedCategories()" title="仅显示选中分类">
+                            <i class="fas fa-filter"></i> 筛选
+                        </button>
+                    </div>
+                    
+                    <div class="category-input">
+                        <input type="text" id="categoryInput" placeholder="输入分类名称">
+                        <button onclick="addCategory()"><i class="fas fa-plus"></i></button>
+                    </div>
+                    <div class="category-list" id="categoryList">
+                        <div class="category-item active" data-category="默认">
+                            <span>默认</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 日期筛选 -->
+            <div class="date-filter-panel">
+                <div class="tool-group">
+                    <h3><i class="fas fa-calendar-alt"></i>日期筛选</h3>
+                    
+                    <div class="date-filter-controls">
+                        <div class="date-input-group">
+                            <label for="startDate">开始日期:</label>
+                            <input type="date" id="startDate" class="date-input">
+                        </div>
+                        <div class="date-input-group">
+                            <label for="endDate">结束日期:</label>
+                            <input type="date" id="endDate" class="date-input">
+                        </div>
+                        <div class="date-filter-buttons">
+                            <button class="filter-btn" onclick="applyDateFilter()" title="应用日期筛选">
+                                <i class="fas fa-filter"></i> 筛选
+                            </button>
+                            <button class="filter-btn" onclick="clearDateFilter()" title="清除日期筛选">
+                                <i class="fas fa-times"></i> 清除
+                            </button>
+                        </div>
+                        <div class="date-quick-filters">
+                            <button class="quick-filter-btn" onclick="setDateRange('today')" title="今天">今天</button>
+                            <button class="quick-filter-btn" onclick="setDateRange('week')" title="本周">本周</button>
+                            <button class="quick-filter-btn" onclick="setDateRange('month')" title="本月">本月</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 标记列表 -->
+            <div class="markers-panel">
+                <div class="tool-group">
+                    <h3><i class="fas fa-list"></i>标记列表</h3>
+                    
+                    <!-- 添加云同步功能按钮 -->
+                    <div class="share-buttons" style="margin-bottom: 15px;">
+                        <button class="share-btn" onclick="syncToCloud()" title="同步到云端">
+                            <i class="fas fa-cloud-upload-alt"></i> 同步
+                        </button>
+                        <button class="share-btn" onclick="loadFromCloud()" title="从云端加载">
+                            <i class="fas fa-cloud-download-alt"></i> 加载
+                        </button>
+                        <button class="share-btn" onclick="shareMarkers()" title="生成分享链接">
+                            <i class="fas fa-share-alt"></i> 分享
+                        </button>
+                    </div>
+                    
+                    <div id="markersList"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="map">
+            <!-- 绘图提示框 -->
+            <div id="drawingTip" class="drawing-tip"></div>
+        </div>
+    </div>
+
+    <!-- 标记编辑模态框 -->
+    <div id="markerModal" class="modal">
+        <div class="modal-content">
+            <h3 id="modalTitle">添加标记</h3>
+            <form id="markerForm">
+                <div class="form-group">
+                    <label for="markerTitle">标题：</label>
+                    <input type="text" id="markerTitle" required>
+                </div>
+                <div class="form-group">
+                    <label for="markerDescription">描述：</label>
+                    <textarea id="markerDescription"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="markerDate">创建日期：</label>
+                    <input type="date" id="markerDate" value="">
+                </div>
+                <div class="form-group">
+                    <label for="markerCategory">分类：</label>
+                    <div id="categorySelector">
+                        <!-- 分类选择器将在这里动态生成 -->
+                    </div>
+                    <div class="new-category-section">
+                        <div class="new-category-input-group">
+                            <input type="text" id="newCategoryInput" placeholder="添加新分类...">
+                            <button type="button" id="addNewCategoryBtn">
+                                <i class="fas fa-plus"></i> 添加
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-group" id="iconGroup" style="display: none;">
+                    <label for="markerIcon">图标：</label>
+                    <select id="markerIcon">
+                        <option value="fas fa-map-pin">📍 位置</option>
+                        <option value="fas fa-home">🏠 住宅</option>
+                        <option value="fas fa-building">🏢 建筑</option>
+                        <option value="fas fa-store">🏪 商店</option>
+                        <option value="fas fa-hospital">🏥 医院</option>
+                        <option value="fas fa-school">🏫 学校</option>
+                        <option value="fas fa-car">🚗 停车</option>
+                        <option value="fas fa-bus">🚌 公交</option>
+                        <option value="fas fa-tree">🌳 绿化</option>
+                        <option value="fas fa-exclamation-triangle">⚠️ 警告</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="markerColor">颜色：</label>
+                    <div class="color-selector" id="colorSelector">
+                        <div class="color-option active" data-color="#667eea" style="background: #667eea;" title="默认蓝"></div>
+                        <div class="color-option" data-color="#e74c3c" style="background: #e74c3c;" title="红色"></div>
+                        <div class="color-option" data-color="#2ecc71" style="background: #2ecc71;" title="绿色"></div>
+                        <div class="color-option" data-color="#f39c12" style="background: #f39c12;" title="橙色"></div>
+                        <div class="color-option" data-color="#9b59b6" style="background: #9b59b6;" title="紫色"></div>
+                        <div class="color-option" data-color="#1abc9c" style="background: #1abc9c;" title="青色"></div>
+                        <div class="color-option" data-color="#34495e" style="background: #34495e;" title="深灰"></div>
+                        <div class="color-option" data-color="#e67e22" style="background: #e67e22;" title="深橙"></div>
+                    </div>
+                    <input type="hidden" id="markerColor" value="#667eea">
+                </div>
+                <div class="modal-buttons">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 文件导入隐藏输入框 -->
+    <input type="file" id="fileInput" accept=".json" style="display: none;">
+
+    <!-- 加载指示器 -->
+    <div id="loadingIndicator" class="loading-indicator">
+        <div class="spinner"></div>
+        <div style="text-align: center; color: #666;">正在加载地图...</div>
+    </div>
+
+    <!-- 直接加载JavaScript资源 -->
+    <script src="./leaflet.js"></script>
+    <script src="script.js"></script>
+    
+    <script>
+        // 显示加载指示器
+        function showLoadingIndicator() {
+            const indicator = document.getElementById('loadingIndicator');
+            if (indicator) {
+                indicator.style.display = 'block';
+            }
+        }
+        
+        // 隐藏加载指示器
+        function hideLoadingIndicator() {
+            const indicator = document.getElementById('loadingIndicator');
+            if (indicator) {
+                indicator.style.display = 'none';
+            }
+        }
+        
+        // 显示错误信息
+        function showError(message) {
+            const indicator = document.getElementById('loadingIndicator');
+            if (indicator) {
+                indicator.innerHTML = 
+                    '<div style="text-align:center;color:#dc3545;"><div class="spinner" style="border-top-color:#dc3545;"></div><div>' + message + '</div></div>';
+            }
+        }
+        
+        // 等待Leaflet加载完成
+        function waitForLeaflet(callback, maxAttempts = 50) {
+            let attempts = 0;
+            const checkLeaflet = () => {
+                attempts++;
+                if (typeof window.L !== 'undefined') {
+                    console.log('Leaflet已加载，开始初始化应用');
+                    callback();
+                } else if (attempts < maxAttempts) {
+                    setTimeout(checkLeaflet, 100);
+                } else {
+                    console.error('Leaflet加载超时');
+                    showError('地图库加载失败，请检查网络连接');
+                }
+            };
+            checkLeaflet();
+        }
+        
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('DOM加载完成，开始初始化');
+            showLoadingIndicator();
+            
+            // 等待Leaflet加载完成后再初始化
+            waitForLeaflet(function() {
+                try {
+                    if (typeof initializeApp === 'function') {
+                        console.log('调用initializeApp函数');
+                        initializeApp();
+                        // 延迟隐藏加载指示器，确保地图完全加载
+                        setTimeout(hideLoadingIndicator, 1000);
+                    } else {
+                        console.error('initializeApp函数未找到');
+                        showError('应用初始化函数未找到');
+                    }
+                } catch (error) {
+                    console.error('初始化失败:', error);
+                    showError('应用初始化失败: ' + error.message);
+                }
+            });
+        });
+    </script>
+</body>
+</html>

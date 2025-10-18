@@ -1,0 +1,33 @@
+{
+  "markers": [
+    {
+      "id": "marker_1",
+      "title": "测试标记1",
+      "description": "这是一个多分类测试标记",
+      "categories": ["工作", "重要"],
+      "lat": 39.9042,
+      "lng": 116.4074,
+      "icon": "📍",
+      "color": "#ff0000"
+    },
+    {
+      "id": "marker_2", 
+      "title": "测试标记2",
+      "description": "另一个多分类标记",
+      "categories": ["生活", "娱乐"],
+      "lat": 39.9142,
+      "lng": 116.4174,
+      "icon": "🏠",
+      "color": "#00ff00"
+    }
+  ],
+  "categories": ["默认", "工作", "生活", "重要", "娱乐"],
+  "categoryVisibility": {
+    "默认": true,
+    "工作": true,
+    "生活": true,
+    "重要": true,
+    "娱乐": true
+  },
+  "lastUpdate": "2024-01-15T10:30:00Z"
+}
