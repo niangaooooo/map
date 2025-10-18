@@ -11,8 +11,8 @@ let drawingLayer = null;
 const CLOUD_STORAGE_KEY = 'mapMarkers_cloud';
 
 // 配置
-const API_BASE_URL = './markers_data.json'; // 直接使用JSON文件进行测试
-let isServerSyncEnabled = false; // 暂时禁用服务器同步，使用本地存储
+const API_BASE_URL = './api.php'; // 默认使用服务器接口
+let isServerSyncEnabled = true; // 优先启用服务器同步
 let lastServerSync = null;
 
 // 分类可见性管理
@@ -389,7 +389,7 @@ function showMarkerModal(latlng, type, marker = null) {
     }
     
     // 根据类型显示/隐藏图标选择
-    iconGroup.style.display = type === 'marker' ? 'block' : 'none';
+    iconGroup.style.display = type === 'icon' ? 'block' : 'none';
     
     updateCategorySelect();
     modal.style.display = 'block';
@@ -1549,8 +1549,14 @@ async function checkServerConnection() {
 // 从服务器加载标记数据
 async function loadFromServer() {
     if (!isServerSyncEnabled) {
-        console.log('服务器同步已禁用，使用本地存储');
-        return false;
+        const canConnect = await checkServerConnection();
+        if (!canConnect) {
+            console.log('服务器连接不可用，使用本地存储');
+            return false;
+        }
+
+        console.log('重新建立服务器连接，恢复服务器同步');
+        isServerSyncEnabled = true;
     }
     
     try {
@@ -1625,8 +1631,14 @@ async function loadFromServer() {
 // 同步标记到服务器
 async function syncToServer() {
     if (!isServerSyncEnabled) {
-        console.log('服务器同步已禁用');
-        return false;
+        const canConnect = await checkServerConnection();
+        if (!canConnect) {
+            console.log('服务器同步不可用，取消同步');
+            return false;
+        }
+
+        console.log('重新启用服务器同步');
+        isServerSyncEnabled = true;
     }
     
     try {
@@ -1821,21 +1833,39 @@ function shareMarkers() {
         return;
     }
     
+    const uniqueCategories = Array.from(new Set(categories));
+    const visibilitySnapshot = {};
+
+    uniqueCategories.forEach(category => {
+        visibilitySnapshot[category] = categoryVisibility[category] !== false;
+    });
+
     const shareData = {
-        markers: markers.map(marker => ({
-            id: marker.id,
-            type: marker.type,
-            latlng: marker.latlng,
-            points: marker.points,
-            center: marker.center,
-            radius: marker.radius,
-            title: marker.title,
-            description: marker.description,
-            category: marker.category,
-            icon: marker.icon,
-            color: marker.color
-        })),
-        categories: categories
+        version: '1.1',
+        generatedAt: new Date().toISOString(),
+        markers: markers.map(marker => {
+            const markerCategories = Array.isArray(marker.categories) && marker.categories.length > 0
+                ? marker.categories
+                : (marker.category ? [marker.category] : ['默认']);
+
+            return {
+                id: marker.id,
+                type: marker.type,
+                latlng: marker.latlng,
+                points: marker.points,
+                center: marker.center,
+                radius: marker.radius,
+                title: marker.title,
+                description: marker.description,
+                categories: markerCategories,
+                icon: marker.icon,
+                color: marker.color,
+                createdAt: marker.createdAt,
+                updatedAt: marker.updatedAt
+            };
+        }),
+        categories: uniqueCategories,
+        categoryVisibility: visibilitySnapshot
     };
     
     // 压缩数据
@@ -1872,20 +1902,55 @@ function showShareDialog(shareUrl) {
 function loadSharedMarkers() {
     const urlParams = new URLSearchParams(window.location.search);
     const shareData = urlParams.get('share');
-    
+
     if (shareData) {
         try {
             const decodedData = decodeURIComponent(atob(shareData));
             const importData = JSON.parse(decodedData);
-            
+
             if (importData.markers && Array.isArray(importData.markers)) {
-                // 导入分类
-                if (importData.categories && Array.isArray(importData.categories)) {
-                    categories = importData.categories;
-                    updateCategoryList();
-                    updateCategorySelect();
+                // 合并分类与可见性
+                const importedCategories = Array.isArray(importData.categories) && importData.categories.length > 0
+                    ? importData.categories
+                    : ['默认'];
+
+                const importedVisibility = (importData.categoryVisibility && typeof importData.categoryVisibility === 'object')
+                    ? importData.categoryVisibility
+                    : {};
+
+                const mergedCategories = Array.from(new Set([...categories, ...importedCategories]));
+
+                mergedCategories.forEach(category => {
+                    if (Object.prototype.hasOwnProperty.call(importedVisibility, category)) {
+                        categoryVisibility[category] = importedVisibility[category] !== false;
+                    } else if (!Object.prototype.hasOwnProperty.call(categoryVisibility, category)) {
+                        categoryVisibility[category] = true;
+                    }
+                });
+
+                categories = mergedCategories;
+                updateCategoryList();
+                updateCategorySelect();
+
+                // 替换或追加分享的标记，避免重复
+                const sharedIds = new Set(
+                    importData.markers
+                        .filter(marker => marker && marker.id)
+                        .map(marker => marker.id)
+                );
+
+                if (sharedIds.size > 0) {
+                    markers = markers.filter(marker => {
+                        if (sharedIds.has(marker.id)) {
+                            if (marker.leafletMarker) {
+                                drawingLayer.removeLayer(marker.leafletMarker);
+                            }
+                            return false;
+                        }
+                        return true;
+                    });
                 }
-                
+
                 // 导入标记
                 let importCount = 0;
                 importData.markers.forEach(markerData => {
@@ -1896,12 +1961,13 @@ function loadSharedMarkers() {
                         console.error('加载分享标记失败:', error);
                     }
                 });
-                
+
                 updateMarkersList();
-                
+                saveToLocalStorage();
+
                 showDrawingTip(`已加载 ${importCount} 个分享标记`);
                 setTimeout(hideDrawingTip, 3000);
-                
+
                 console.log('分享标记加载完成');
             }
         } catch (error) {

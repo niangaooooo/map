@@ -118,12 +118,17 @@ server {
       "lng": 113.123456,
       "title": "标记标题",
       "description": "标记描述",
-      "category": "分类名称",
+      "categories": ["分类名称"],
       "color": "#ff0000",
       "icon": "fas fa-map-marker-alt"
     }
   ],
   "categories": ["默认", "重要地点", "商店"],
+  "categoryVisibility": {
+    "默认": true,
+    "重要地点": true,
+    "商店": true
+  },
   "lastUpdate": "2025-01-14T13:53:19+00:00",
   "serverTime": 1642167199
 }

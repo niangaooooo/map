@@ -2,6 +2,7 @@
   "markers": [
     {
       "id": "marker_1",
+      "type": "icon",
       "title": "测试标记1",
       "description": "这是一个多分类测试标记",
       "categories": ["工作", "重要"],
@@ -12,6 +13,7 @@
     },
     {
       "id": "marker_2", 
+      "type": "icon",
       "title": "测试标记2",
       "description": "另一个多分类标记",
       "categories": ["生活", "娱乐"],
